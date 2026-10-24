@@ -12,6 +12,8 @@
       tags: tailscale
     - role: immich
       tags: immich
+    - role: jellyfin
+      tags: jellyfin
     - role: immich_public_proxy
       tags: immich_public_proxy
     - role: mindfull

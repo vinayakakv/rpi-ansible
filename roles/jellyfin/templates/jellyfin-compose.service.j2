@@ -1,0 +1,22 @@
+[Unit]
+Description=Jellyfin Docker Compose stack
+Requires=docker.service tailscaled.service
+After=docker.service network-online.target tailscaled.service
+Wants=network-online.target
+RequiresMountsFor={{ photos_mount_path }} {{ jellyfin_project_path }} {{ jellyfin_config_path }} {{ jellyfin_cache_path }} {{ jellyfin_media_path }}
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+WorkingDirectory={{ jellyfin_project_path }}
+ExecStartPre=/usr/bin/mountpoint -q {{ photos_mount_path }}
+ExecStart=/usr/bin/docker compose up -d --wait --wait-timeout 300
+ExecStop=/usr/bin/docker compose stop
+RemainAfterExit=yes
+Restart=on-failure
+RestartSec=10
+TimeoutStartSec=360
+TimeoutStopSec=120
+
+[Install]
+WantedBy=multi-user.target

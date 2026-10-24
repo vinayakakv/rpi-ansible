@@ -1,0 +1,112 @@
+---
+- name: Check Jellyfin host architecture
+  ansible.builtin.command: dpkg --print-architecture
+  register: jellyfin_architecture
+  changed_when: false
+
+- name: Require a 64-bit ARM operating system
+  ansible.builtin.assert:
+    that: jellyfin_architecture.stdout | trim == 'arm64'
+    fail_msg: "Jellyfin requires a 64-bit ARM OS on this Pi."
+
+- name: Verify photos disk is mounted before creating Jellyfin directories
+  ansible.builtin.command:
+    argv: [mountpoint, -q, "{{ photos_mount_path }}"]
+  changed_when: false
+
+- name: Detect Tailscale IPv4 for private Jellyfin access
+  ansible.builtin.command: tailscale ip -4
+  register: jellyfin_tailscale_ip
+  changed_when: false
+
+- name: Read addresses assigned to the Tailscale interface
+  ansible.builtin.command: ip -j -4 addr show dev tailscale0
+  register: jellyfin_tailscale_addresses
+  changed_when: false
+
+- name: Require a locally assigned Tailscale IPv4
+  ansible.builtin.assert:
+    that:
+      - (jellyfin_tailscale_ip.stdout | trim) is match('^100\.')
+      - >-
+        (jellyfin_tailscale_ip.stdout | trim) in
+        (jellyfin_tailscale_addresses.stdout | from_json |
+        map(attribute='addr_info') | flatten | map(attribute='local') | list)
+    fail_msg: "Start Tailscale before deploying Jellyfin; it is only published on tailscale0."
+
+- name: Look up the container user and group
+  ansible.builtin.getent:
+    database: passwd
+    key: "{{ ansible_user }}"
+
+- name: Create Jellyfin project and writable data directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: "{{ ansible_facts['getent_passwd'][ansible_user][1] }}"
+    group: "{{ ansible_facts['getent_passwd'][ansible_user][2] }}"
+    mode: "0750"
+  loop:
+    - "{{ jellyfin_project_path }}"
+    - "{{ jellyfin_config_path }}"
+    - "{{ jellyfin_cache_path }}"
+
+- name: Create media library directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: "{{ ansible_facts['getent_passwd'][ansible_user][1] }}"
+    group: "{{ ansible_facts['getent_passwd'][ansible_user][2] }}"
+    mode: "0750"
+  loop:
+    - "{{ jellyfin_media_path }}"
+    - "{{ jellyfin_media_path }}/movies"
+    - "{{ jellyfin_media_path }}/tv"
+    - "{{ jellyfin_media_path }}/music"
+
+- name: Deploy Jellyfin Compose file
+  ansible.builtin.copy:
+    src: docker-compose.yml
+    dest: "{{ jellyfin_project_path }}/docker-compose.yml"
+    mode: "0644"
+
+- name: Deploy Jellyfin environment
+  ansible.builtin.template:
+    src: .env.j2
+    dest: "{{ jellyfin_project_path }}/.env"
+    mode: "0600"
+
+- name: Deploy Jellyfin boot service
+  ansible.builtin.template:
+    src: jellyfin-compose.service.j2
+    dest: /etc/systemd/system/jellyfin-compose.service
+    mode: "0644"
+
+- name: Start Jellyfin and wait for container health
+  community.docker.docker_compose_v2:
+    project_src: "{{ jellyfin_project_path }}"
+    state: present
+    remove_orphans: true
+    wait: true
+    wait_timeout: 300
+
+- name: Enable and start Jellyfin boot service
+  ansible.builtin.systemd:
+    name: jellyfin-compose.service
+    enabled: true
+    state: started
+    daemon_reload: true
+
+- name: Verify Jellyfin HTTP health on its private address
+  ansible.builtin.uri:
+    url: "http://{{ jellyfin_tailscale_ip.stdout | trim }}:{{ jellyfin_port }}/health"
+    use_proxy: false
+    status_code: 200
+  register: jellyfin_health
+  retries: 12
+  delay: 5
+  until: jellyfin_health.status | default(0) == 200
+
+- name: Show Jellyfin setup address
+  ansible.builtin.debug:
+    msg: "Jellyfin is ready at http://{{ jellyfin_tailscale_ip.stdout | trim }}:{{ jellyfin_port }}. Complete the setup wizard and add /media/movies, /media/tv, and /media/music."

@@ -10,6 +10,14 @@ photos_mount_path: "{{ lookup('env', 'PHOTOS_PATH') | default('/mnt/photos', tru
 
 tailscale_auth_key: "{{ lookup('env', 'TAILSCALE_AUTH_KEY') | default('', true) }}"
 
+jellyfin_version: "{{ lookup('env', 'JELLYFIN_VERSION') | default('12.3', true) }}"
+jellyfin_project_path: "/home/{{ ansible_user }}/jellyfin"
+jellyfin_config_path: "{{ lookup('env', 'JELLYFIN_CONFIG_PATH') | default(jellyfin_project_path ~ '/config', true) }}"
+jellyfin_cache_path: "{{ lookup('env', 'JELLYFIN_CACHE_PATH') | default(jellyfin_project_path ~ '/cache', true) }}"
+jellyfin_media_path: "{{ lookup('env', 'JELLYFIN_MEDIA_PATH') | default(photos_mount_path ~ '/media', true) }}"
+jellyfin_port: "{{ lookup('env', 'JELLYFIN_PORT') | default('8096', true) }}"
+jellyfin_timezone: "{{ lookup('env', 'TZ') | default('Asia/Kolkata', true) }}"
+
 immich_upload_location: "{{ lookup('env', 'IMMICH_UPLOAD_LOCATION') | default('/mnt/photos/immich', true) }}"
 immich_db_data_location: "{{ lookup('env', 'IMMICH_DB_DATA_LOCATION') | default('/home/pi/immich/postgres', true) }}"
 immich_db_password: !vault |

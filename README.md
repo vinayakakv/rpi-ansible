@@ -1,6 +1,6 @@
 # rpi-ansible
 
-Ansible playbook to configure a Raspberry Pi with Docker, Immich, Immich Public Proxy, Mindfull, Cloudflare Tunnel, and Tailscale.
+Ansible playbook to configure a Raspberry Pi with Docker, Immich, Jellyfin, Immich Public Proxy, Mindfull, Cloudflare Tunnel, and Tailscale.
 
 ## Prerequisites
 
@@ -19,6 +19,7 @@ Ansible playbook to configure a Raspberry Pi with Docker, Immich, Immich Public 
 | `docker` | Installs Docker Engine + Compose plugin, configures log rotation, schedules weekly prune |
 | `tailscale` | Installs Tailscale, joins the tailnet |
 | `immich` | Deploys Immich via Docker Compose |
+| `jellyfin` | Deploys Jellyfin via Docker Compose with Tailscale-only access |
 | `immich_public_proxy` | Deploys Immich Public Proxy via a separate Docker Compose project |
 | `mindfull` | Deploys Mindfull via a separate Docker Compose project |
 | `cloudflared` | Deploys Cloudflare Tunnel via a separate Docker Compose project |
@@ -34,6 +35,11 @@ All variables are in `group_vars/rpi.yml`. Most are driven by environment variab
 | `PHOTOS_LV_PATH` | _(none)_ | Yes | Device path of the LVM logical volume to mount (e.g. `/dev/Photos/photos`) |
 | `PHOTOS_PATH` | `/mnt/photos` | No | Mount point for the photos LVM volume |
 | `TAILSCALE_AUTH_KEY` | _(none)_ | Yes | Auth key from the Tailscale admin console (Settings → Keys) |
+| `JELLYFIN_VERSION` | `12.3` | No | Official Jellyfin Docker image tag |
+| `JELLYFIN_CONFIG_PATH` | `/home/<user>/jellyfin/config` | No | Persistent settings, SQLite database, and metadata; use local storage, preferably SSD |
+| `JELLYFIN_CACHE_PATH` | `/home/<user>/jellyfin/cache` | No | Persistent cache and temporary transcodes |
+| `JELLYFIN_MEDIA_PATH` | `<PHOTOS_PATH>/media` | No | Media library, mounted read-only inside Jellyfin |
+| `JELLYFIN_PORT` | `8096` | No | Host port, published only on the Pi's Tailscale IPv4 |
 | `IMMICH_UPLOAD_LOCATION` | `/mnt/photos/immich` | No | Path where Immich stores uploaded photos and videos |
 | `IMMICH_DB_DATA_LOCATION` | `/home/pi/immich/postgres` | No | Path where Postgres data is stored (must be local, not a network share) |
 | `IMMICH_VERSION` | `v3.3.4` | No | Immich version to deploy |
@@ -82,6 +88,35 @@ Available at `http://<pi-tailscale-ip>:2283` after the playbook completes. This 
 Set `IMMICH_PUBLISHED_HOST=127.0.0.1` if you want Immich reachable only from the Pi itself, or `IMMICH_PUBLISHED_HOST=0.0.0.0` if you intentionally want it bound on every interface.
 
 The Immich role also installs `immich-compose.service`, a boot-time systemd unit that runs `docker compose up -d --force-recreate --wait` after Docker, networking, and Tailscale are available. Compose recreates the containers at boot, waits for Postgres and Redis to become healthy, and then starts Immich with the project network and service DNS in a clean state.
+
+## Jellyfin
+
+Deploy only Jellyfin onto the existing Pi (Docker, Tailscale, and the photos disk must already be available):
+
+```bash
+RPI_HOST=100.94.123.110 RPI_USER=viyk \
+ansible-playbook playbook.yml --tags jellyfin --ask-pass --ask-become-pass
+```
+
+Enter SSH and sudo passwords at the terminal prompts. This tagged run does not use the Immich or Mindfull vault secrets and does not need a vault password.
+
+Open `http://100.94.123.110:8096` while connected to Tailscale and complete the setup wizard to create the administrator account. Add separate libraries using the container paths `/media/movies`, `/media/tv`, and `/media/music`. Their host paths are `/mnt/photos/media/movies`, `/mnt/photos/media/tv`, and `/mnt/photos/media/music` by default. Copy media into those host directories as the SSH user; Jellyfin has read-only access to the media.
+
+The official ARM64 container runs as the SSH user's UID/GID. SQLite and settings persist under `/home/<user>/jellyfin/config`; no separate database container is needed. The role checks for a 64-bit ARM OS, a mounted photos disk, and an assigned Tailscale address before creating data directories. Jellyfin uses its own Docker network, with only TCP port 8096 published on Tailscale. DLNA and LAN discovery are not enabled.
+
+`jellyfin-compose.service` starts the stack after Docker, Tailscale, and its storage mounts. It retries failed starts while Tailscale comes online. Docker's `on-failure` policy restarts a crashed container; systemd handles boot startup so Docker does not start it before the media disk is mounted.
+
+For Pi playback, start with Direct Play: disable video playback transcoding in each user's playback permissions and leave hardware acceleration disabled. Unsupported formats may fail to play with video transcoding disabled. Test your actual clients, including subtitles, before enabling additional processing. Initially leave trickplay and chapter image extraction disabled to reduce background load alongside Immich. These settings are configured in Jellyfin after the setup wizard; Ansible does not overwrite user accounts or library settings.
+
+Back up the complete persistent config directory before upgrading `JELLYFIN_VERSION`; stop Jellyfin for a manual file backup, or use Jellyfin's built-in backup feature and copy the resulting backup off the Pi. The media files require their own backup. A backup on the same physical disk does not protect against disk failure. Cache does not need backing up. Database migrations may prevent reverting to an older image without restoring the backup.
+
+After deployment, the role checks container health and the private HTTP `/health` endpoint. To inspect on the Pi:
+
+```bash
+sudo systemctl status jellyfin-compose.service
+sudo docker ps --filter name=jellyfin
+sudo docker logs --tail 50 jellyfin
+```
 
 ## Immich Public Proxy
 

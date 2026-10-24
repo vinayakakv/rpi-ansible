@@ -1,0 +1,33 @@
+name: jellyfin
+
+services:
+  jellyfin:
+    image: jellyfin/jellyfin:${JELLYFIN_VERSION:?JELLYFIN_VERSION must be set}
+    container_name: jellyfin
+    user: '${JELLYFIN_UID:?JELLYFIN_UID must be set}:${JELLYFIN_GID:?JELLYFIN_GID must be set}'
+    environment:
+      TZ: ${TZ:-Asia/Kolkata}
+    ports:
+      - '${JELLYFIN_TAILSCALE_IP:?JELLYFIN_TAILSCALE_IP must be set}:${JELLYFIN_PORT:-8096}:8096/tcp'
+    volumes:
+      - type: bind
+        source: ${JELLYFIN_CONFIG_PATH:?JELLYFIN_CONFIG_PATH must be set}
+        target: /config
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${JELLYFIN_CACHE_PATH:?JELLYFIN_CACHE_PATH must be set}
+        target: /cache
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${JELLYFIN_MEDIA_PATH:?JELLYFIN_MEDIA_PATH must be set}
+        target: /media
+        read_only: true
+        bind:
+          create_host_path: false
+    # systemd starts the stack at boot, after the media disk and Tailscale.
+    restart: on-failure
+    security_opt:
+      - no-new-privileges=true
+
