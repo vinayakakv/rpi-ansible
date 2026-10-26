@@ -10,12 +10,13 @@ StartLimitIntervalSec=0
 Type=oneshot
 WorkingDirectory={{ jellyfin_project_path }}
 ExecStartPre=/usr/bin/mountpoint -q {{ photos_mount_path }}
-ExecStart=/usr/bin/docker compose up -d --wait --wait-timeout 300
+ExecStart=/usr/bin/docker compose up -d --force-recreate --wait --wait-timeout 300
+ExecStartPost=/usr/bin/curl --noproxy * --fail --silent --show-error --retry 12 --retry-connrefused --retry-delay 5 --retry-max-time 65 --max-time 5 http://{{ jellyfin_tailscale_ip.stdout | trim }}:{{ jellyfin_port }}/health
 ExecStop=/usr/bin/docker compose stop
 RemainAfterExit=yes
 Restart=on-failure
 RestartSec=10
-TimeoutStartSec=360
+TimeoutStartSec=420
 TimeoutStopSec=120
 
 [Install]

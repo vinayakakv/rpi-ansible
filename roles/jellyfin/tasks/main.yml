@@ -81,6 +81,7 @@
     src: jellyfin-compose.service.j2
     dest: /etc/systemd/system/jellyfin-compose.service
     mode: "0644"
+  register: jellyfin_boot_service
 
 - name: Start Jellyfin and wait for container health
   community.docker.docker_compose_v2:
@@ -90,11 +91,11 @@
     wait: true
     wait_timeout: 300
 
-- name: Enable and start Jellyfin boot service
+- name: Enable Jellyfin boot service and apply unit changes
   ansible.builtin.systemd:
     name: jellyfin-compose.service
     enabled: true
-    state: started
+    state: "{{ 'restarted' if jellyfin_boot_service.changed else 'started' }}"
     daemon_reload: true
 
 - name: Verify Jellyfin HTTP health on its private address
