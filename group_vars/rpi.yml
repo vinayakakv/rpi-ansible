@@ -18,6 +18,12 @@ jellyfin_media_path: "{{ lookup('env', 'JELLYFIN_MEDIA_PATH') | default(photos_m
 jellyfin_port: "{{ lookup('env', 'JELLYFIN_PORT') | default('8096', true) }}"
 jellyfin_timezone: "{{ lookup('env', 'TZ') | default('Asia/Kolkata', true) }}"
 
+copyparty_version: "{{ lookup('env', 'COPYPARTY_VERSION') | default('1.20.26', true) }}"
+copyparty_project_path: "/home/{{ ansible_user }}/copyparty"
+copyparty_media_path: "{{ jellyfin_media_path }}"
+copyparty_port: "{{ lookup('env', 'COPYPARTY_PORT') | default('3923', true) }}"
+copyparty_username: "{{ lookup('env', 'COPYPARTY_USERNAME') | default(ansible_user, true) }}"
+
 immich_upload_location: "{{ lookup('env', 'IMMICH_UPLOAD_LOCATION') | default('/mnt/photos/immich', true) }}"
 immich_db_data_location: "{{ lookup('env', 'IMMICH_DB_DATA_LOCATION') | default('/home/pi/immich/postgres', true) }}"
 immich_db_password: !vault |

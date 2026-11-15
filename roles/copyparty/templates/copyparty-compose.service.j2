@@ -1,0 +1,23 @@
+[Unit]
+Description=Copyparty media upload Docker Compose stack
+Requires=docker.service tailscaled.service
+After=docker.service network-online.target tailscaled.service
+Wants=network-online.target
+RequiresMountsFor={{ photos_mount_path }} {{ copyparty_project_path }} {{ copyparty_media_path }}
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+WorkingDirectory={{ copyparty_project_path }}
+ExecStartPre=/usr/bin/mountpoint -q {{ photos_mount_path }}
+ExecStart=/usr/bin/docker compose up -d --force-recreate --wait --wait-timeout 120
+ExecStartPost=/usr/bin/curl --noproxy * --fail --silent --show-error --retry 12 --retry-connrefused --retry-delay 5 --retry-max-time 65 --max-time 5 http://{{ copyparty_tailscale_ip.stdout | trim }}:{{ copyparty_port }}/
+ExecStop=/usr/bin/docker compose stop
+RemainAfterExit=yes
+Restart=on-failure
+RestartSec=10
+TimeoutStartSec=240
+TimeoutStopSec=120
+
+[Install]
+WantedBy=multi-user.target

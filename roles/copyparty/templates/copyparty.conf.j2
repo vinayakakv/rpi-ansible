@@ -1,0 +1,23 @@
+[global]
+  i: 0.0.0.0
+  p: 3923
+  name: Jellyfin uploads
+  http-only
+  usernames
+  dotpart
+  e2d
+  hist: /cfg/hists
+  no-thumb
+  no-robots
+  u2j: 1
+  unpost: 0
+
+[accounts]
+  {{ copyparty_username }}: {{ copyparty_password_file.content | b64decode | trim }}
+{% for library in ['music', 'movies', 'tv'] %}
+
+[/{{ library }}]
+  /media/{{ library }}
+  accs:
+    rwmd: {{ copyparty_username }}
+{% endfor %}

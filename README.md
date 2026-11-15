@@ -1,6 +1,6 @@
 # rpi-ansible
 
-Ansible playbook to configure a Raspberry Pi with Docker, Immich, Jellyfin, Immich Public Proxy, Mindfull, Cloudflare Tunnel, and Tailscale.
+Ansible playbook to configure a Raspberry Pi with Docker, Immich, Jellyfin, Copyparty, Immich Public Proxy, Mindfull, Cloudflare Tunnel, and Tailscale.
 
 ## Prerequisites
 
@@ -20,6 +20,7 @@ Ansible playbook to configure a Raspberry Pi with Docker, Immich, Jellyfin, Immi
 | `tailscale` | Installs Tailscale, joins the tailnet |
 | `immich` | Deploys Immich via Docker Compose |
 | `jellyfin` | Deploys Jellyfin via Docker Compose with Tailscale-only access |
+| `copyparty` | Deploys authenticated browser uploads to the Jellyfin media folders |
 | `immich_public_proxy` | Deploys Immich Public Proxy via a separate Docker Compose project |
 | `mindfull` | Deploys Mindfull via a separate Docker Compose project |
 | `cloudflared` | Deploys Cloudflare Tunnel via a separate Docker Compose project |
@@ -40,6 +41,9 @@ All variables are in `group_vars/rpi.yml`. Most are driven by environment variab
 | `JELLYFIN_CACHE_PATH` | `/home/<user>/jellyfin/cache` | No | Persistent cache and temporary transcodes |
 | `JELLYFIN_MEDIA_PATH` | `<PHOTOS_PATH>/media` | No | Media library, mounted read-only inside Jellyfin |
 | `JELLYFIN_PORT` | `8096` | No | Host port, published only on the Pi's Tailscale IPv4 |
+| `COPYPARTY_VERSION` | `1.20.26` | No | Official `copyparty/ac` Docker image tag |
+| `COPYPARTY_PORT` | `3923` | No | Upload UI port, published only on the Pi's Tailscale IPv4 |
+| `COPYPARTY_USERNAME` | SSH user | No | Upload account name; letters, digits, underscores, and hyphens |
 | `IMMICH_UPLOAD_LOCATION` | `/mnt/photos/immich` | No | Path where Immich stores uploaded photos and videos |
 | `IMMICH_DB_DATA_LOCATION` | `/home/pi/immich/postgres` | No | Path where Postgres data is stored (must be local, not a network share) |
 | `IMMICH_VERSION` | `v3.3.4` | No | Immich version to deploy |
@@ -117,6 +121,29 @@ sudo systemctl status jellyfin-compose.service
 sudo docker ps --filter name=jellyfin
 sudo docker logs --tail 50 jellyfin
 ```
+
+## Copyparty uploads
+
+Copyparty uses the official `copyparty/ac` image as a separate Compose stack under `/home/<user>/copyparty`. Deploy it onto the configured Pi with:
+
+```bash
+RPI_HOST=100.94.123.110 RPI_USER=viyk \
+ansible-playbook playbook.yml --tags copyparty --ask-pass --ask-become-pass
+```
+
+Open `http://100.94.123.110:3923` while connected to Tailscale. The username defaults to `viyk` for that command. A random password is generated once on the Pi and preserved across deployments. Read it privately in your SSH terminal:
+
+```bash
+cat /home/viyk/copyparty/upload-password
+```
+
+The password and generated server configuration are readable only by the service user/root; neither is committed to Git or printed by Ansible. To rotate the password, replace the contents of `upload-password` on the Pi and rerun the Copyparty role.
+
+Log in, choose Music (`/music`), Movies (`/movies`), or TV (`/tv`), then drag files or folders into the browser. These map to the existing `JELLYFIN_MEDIA_PATH` subdirectories. The account can browse, download, upload, rename, move, and delete files within those libraries (`rwmd` permissions). Copyparty's host write access is limited to its configuration directory and the mounted media directory; Jellyfin retains its read-only media mount.
+
+Use the resumable browser uploader for large files. `dotpart` hides unfinished uploads, and one parallel upload chunk is selected by default to reduce HDD load. Upload indexes live on the system disk under `copyparty/config/hists`; automatic thumbnails and broad filesystem scanning are disabled. Jellyfin's real-time library monitoring discovers completed files, or you can start a manual library scan. Copyparty does not automatically convert or rename uploads: audio-only Matroska recordings intended for a Music library should use `.mka` rather than `.mkv`.
+
+`copyparty-compose.service` requires the photos mount and recreates the container after Docker and Tailscale start, then checks the upload UI through the private address. The Ansible role verifies that anonymous library listing is denied and the upload account can access all three libraries. No public tunnel or LAN listener is configured.
 
 ## Immich Public Proxy
 

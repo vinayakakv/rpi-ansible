@@ -1,0 +1,27 @@
+name: copyparty
+
+services:
+  copyparty:
+    image: copyparty/ac:${COPYPARTY_VERSION:?COPYPARTY_VERSION must be set}
+    container_name: copyparty
+    user: '${COPYPARTY_UID:?COPYPARTY_UID must be set}:${COPYPARTY_GID:?COPYPARTY_GID must be set}'
+    environment:
+      TZ: ${TZ:-Asia/Kolkata}
+    ports:
+      - '${COPYPARTY_TAILSCALE_IP:?COPYPARTY_TAILSCALE_IP must be set}:${COPYPARTY_PORT:-3923}:3923/tcp'
+    volumes:
+      - type: bind
+        source: ./config
+        target: /cfg
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${COPYPARTY_MEDIA_PATH:?COPYPARTY_MEDIA_PATH must be set}
+        target: /media
+        bind:
+          create_host_path: false
+    restart: on-failure
+    security_opt:
+      - no-new-privileges=true
+    cap_drop:
+      - ALL

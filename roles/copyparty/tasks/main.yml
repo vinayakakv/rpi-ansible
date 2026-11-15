@@ -1,0 +1,147 @@
+---
+- name: Validate Copyparty upload account name
+  ansible.builtin.assert:
+    that: copyparty_username is match('^[a-zA-Z0-9_-]+$')
+    fail_msg: "COPYPARTY_USERNAME must contain only letters, digits, underscores, and hyphens."
+
+- name: Require the photos disk before preparing uploads
+  ansible.builtin.command:
+    argv: [mountpoint, -q, "{{ photos_mount_path }}"]
+  changed_when: false
+
+- name: Detect Tailscale IPv4 for Copyparty
+  ansible.builtin.command: tailscale ip -4
+  register: copyparty_tailscale_ip
+  changed_when: false
+
+- name: Read Tailscale interface addresses
+  ansible.builtin.command: ip -j -4 addr show dev tailscale0
+  register: copyparty_tailscale_addresses
+  changed_when: false
+
+- name: Require an assigned Tailscale IPv4 for private uploads
+  ansible.builtin.assert:
+    that:
+      - (copyparty_tailscale_ip.stdout | trim) is match('^100\.')
+      - >-
+        (copyparty_tailscale_ip.stdout | trim) in
+        (copyparty_tailscale_addresses.stdout | from_json |
+        map(attribute='addr_info') | flatten | map(attribute='local') | list)
+
+- name: Look up the container user and group
+  ansible.builtin.getent:
+    database: passwd
+    key: "{{ ansible_user }}"
+
+- name: Create Copyparty configuration directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: "{{ ansible_facts['getent_passwd'][ansible_user][1] }}"
+    group: "{{ ansible_facts['getent_passwd'][ansible_user][2] }}"
+    mode: "0700"
+  loop:
+    - "{{ copyparty_project_path }}"
+    - "{{ copyparty_project_path }}/config"
+
+- name: Create upload library directories
+  ansible.builtin.file:
+    path: "{{ copyparty_media_path }}/{{ item }}"
+    state: directory
+    owner: "{{ ansible_facts['getent_passwd'][ansible_user][1] }}"
+    group: "{{ ansible_facts['getent_passwd'][ansible_user][2] }}"
+    mode: "0750"
+  loop: [music, movies, tv]
+
+- name: Generate a persistent upload password on first deployment
+  ansible.builtin.command:
+    argv:
+      - /usr/bin/python3
+      - -c
+      - |
+        import os, secrets, sys
+        fd = os.open(sys.argv[1], os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, 'w') as output:
+            output.write(secrets.token_urlsafe(24) + '\n')
+      - "{{ copyparty_project_path }}/upload-password"
+    creates: "{{ copyparty_project_path }}/upload-password"
+  no_log: true
+
+- name: Protect the upload password file
+  ansible.builtin.file:
+    path: "{{ copyparty_project_path }}/upload-password"
+    owner: "{{ ansible_facts['getent_passwd'][ansible_user][1] }}"
+    group: "{{ ansible_facts['getent_passwd'][ansible_user][2] }}"
+    mode: "0600"
+
+- name: Read the persistent upload password
+  ansible.builtin.slurp:
+    src: "{{ copyparty_project_path }}/upload-password"
+  register: copyparty_password_file
+  no_log: true
+
+- name: Deploy Copyparty Compose file
+  ansible.builtin.copy:
+    src: docker-compose.yml
+    dest: "{{ copyparty_project_path }}/docker-compose.yml"
+    mode: "0644"
+
+- name: Deploy Copyparty environment
+  ansible.builtin.template:
+    src: .env.j2
+    dest: "{{ copyparty_project_path }}/.env"
+    mode: "0600"
+
+- name: Deploy authenticated upload configuration
+  ansible.builtin.template:
+    src: copyparty.conf.j2
+    dest: "{{ copyparty_project_path }}/config/copyparty.conf"
+    owner: "{{ ansible_facts['getent_passwd'][ansible_user][1] }}"
+    group: "{{ ansible_facts['getent_passwd'][ansible_user][2] }}"
+    mode: "0600"
+  register: copyparty_config
+  no_log: true
+
+- name: Deploy Copyparty boot service
+  ansible.builtin.template:
+    src: copyparty-compose.service.j2
+    dest: /etc/systemd/system/copyparty-compose.service
+    mode: "0644"
+  register: copyparty_boot_service
+
+- name: Start Copyparty with the current configuration
+  community.docker.docker_compose_v2:
+    project_src: "{{ copyparty_project_path }}"
+    state: present
+    remove_orphans: true
+    recreate: "{{ 'always' if copyparty_config.changed else 'auto' }}"
+    wait: true
+    wait_timeout: 120
+
+- name: Enable Copyparty boot service and apply unit changes
+  ansible.builtin.systemd:
+    name: copyparty-compose.service
+    enabled: true
+    state: "{{ 'restarted' if copyparty_boot_service.changed else 'started' }}"
+    daemon_reload: true
+
+- name: Verify the upload library requires authentication
+  ansible.builtin.uri:
+    url: "http://{{ copyparty_tailscale_ip.stdout | trim }}:{{ copyparty_port }}/music/?ls"
+    use_proxy: false
+    status_code: [401, 403]
+
+- name: Verify authenticated access to all upload libraries
+  ansible.builtin.uri:
+    url: "http://{{ copyparty_tailscale_ip.stdout | trim }}:{{ copyparty_port }}/{{ item }}/?ls"
+    url_username: "{{ copyparty_username }}"
+    url_password: "{{ copyparty_password_file.content | b64decode | trim }}"
+    force_basic_auth: true
+    use_proxy: false
+    status_code: 200
+  loop: [music, movies, tv]
+  no_log: true
+
+- name: Show private upload address and credential location
+  ansible.builtin.debug:
+    msg: "Uploads: http://{{ copyparty_tailscale_ip.stdout | trim }}:{{ copyparty_port }}. Username: {{ copyparty_username }}. Read the password privately on the Pi from {{ copyparty_project_path }}/upload-password."

@@ -14,6 +14,8 @@
       tags: immich
     - role: jellyfin
       tags: jellyfin
+    - role: copyparty
+      tags: copyparty
     - role: immich_public_proxy
       tags: immich_public_proxy
     - role: mindfull
