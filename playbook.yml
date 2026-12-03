@@ -12,6 +12,8 @@
       tags: tailscale
     - role: immich
       tags: immich
+    - role: immich_tz_fixer
+      tags: immich_tz_fixer
     - role: jellyfin
       tags: jellyfin
     - role: copyparty

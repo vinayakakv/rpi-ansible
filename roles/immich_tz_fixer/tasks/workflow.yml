@@ -1,0 +1,64 @@
+---
+- name: Define managed workflow
+  ansible.builtin.set_fact:
+    immich_tz_desired_workflow:
+      name: "{{ immich_tz_workflow_name }}"
+      description: "Managed by rpi-ansible/immich_tz_fixer. Assign IST to DJI PP-041 UTC or missing timezone and Canon/Nikon missing timezone, preserving wall time."
+      trigger: AssetMetadataExtraction
+      enabled: true
+      logging: true
+      steps:
+        - method: immich-plugin-core#webhook
+          enabled: true
+          config:
+            url: http://immich-tz-fixer:8080/webhook
+            method: POST
+            headerName: Authorization
+            headerValue: "Bearer {{ immich_tz_webhook_secret }}"
+  no_log: true
+
+- name: List workflows belonging to the API key owner
+  ansible.builtin.uri:
+    url: "{{ immich_tz_api_url }}/api/workflows"
+    headers:
+      x-api-key: "{{ immich_tz_workflow_api_key }}"
+    return_content: true
+  register: immich_tz_workflows
+  no_log: true
+
+- name: Find managed workflow by stable name
+  ansible.builtin.set_fact:
+    immich_tz_matches: "{{ immich_tz_workflows.json | selectattr('name', 'equalto', immich_tz_workflow_name) | list }}"
+  no_log: true
+
+- name: Reject ambiguous workflow names
+  ansible.builtin.assert:
+    that: immich_tz_matches | length <= 1
+    fail_msg: More than one workflow has the managed name. Remove duplicates before proceeding.
+
+- name: Create managed workflow if absent
+  ansible.builtin.uri:
+    url: "{{ immich_tz_api_url }}/api/workflows"
+    method: POST
+    headers:
+      x-api-key: "{{ immich_tz_workflow_api_key }}"
+    body_format: json
+    body: "{{ immich_tz_desired_workflow }}"
+    status_code: 201
+  when: immich_tz_matches | length == 0
+  changed_when: true
+  no_log: true
+
+- name: Update managed workflow only when configuration differs
+  ansible.builtin.uri:
+    url: "{{ immich_tz_api_url }}/api/workflows/{{ immich_tz_matches[0].id }}"
+    method: PUT
+    headers:
+      x-api-key: "{{ immich_tz_workflow_api_key }}"
+    body_format: json
+    body: "{{ immich_tz_desired_workflow }}"
+  when:
+    - immich_tz_matches | length == 1
+    - (immich_tz_matches[0] | dict2items | selectattr('key', 'in', immich_tz_desired_workflow.keys() | list) | items2dict) != immich_tz_desired_workflow
+  changed_when: true
+  no_log: true

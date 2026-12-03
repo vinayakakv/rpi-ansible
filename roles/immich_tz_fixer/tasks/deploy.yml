@@ -1,0 +1,59 @@
+---
+- name: Validate timezone fixer secrets
+  ansible.builtin.assert:
+    that:
+      - immich_tz_api_key | length > 0
+      - immich_tz_workflow_api_key | length > 0
+      - immich_tz_webhook_secret | length >= 32
+    fail_msg: Set the timezone fixer API keys and a webhook secret of at least 32 characters in Ansible Vault.
+  no_log: true
+
+- name: Create timezone fixer directory
+  ansible.builtin.file:
+    path: "{{ immich_tz_directory }}"
+    state: directory
+    mode: "0755"
+
+- name: Create persistent queue and audit directory for container user
+  ansible.builtin.file:
+    path: "{{ immich_tz_directory }}/data"
+    state: directory
+    owner: "1000"
+    group: "1000"
+    mode: "0700"
+
+- name: Deploy Bun service source
+  ansible.builtin.copy:
+    src: "{{ item }}"
+    dest: "{{ immich_tz_directory }}/{{ item }}"
+    mode: "0644"
+  loop: [Dockerfile, docker-compose.yml, server.ts, correction.ts]
+  register: immich_tz_source
+
+- name: Deploy private service configuration
+  ansible.builtin.template:
+    src: config.json.j2
+    dest: "{{ immich_tz_directory }}/config.json"
+    owner: "1000"
+    group: "1000"
+    mode: "0600"
+  no_log: true
+  register: immich_tz_config
+
+- name: Configure internal network
+  ansible.builtin.copy:
+    content: "IMMICH_INTERNAL_NETWORK={{ immich_internal_network | default('immich_default') }}\n"
+    dest: "{{ immich_tz_directory }}/.env"
+    mode: "0644"
+
+- name: Build and start timezone fixer
+  community.docker.docker_compose_v2:
+    project_src: "{{ immich_tz_directory }}"
+    state: present
+    build: "{{ 'always' if immich_tz_source.changed else 'policy' }}"
+    recreate: "{{ 'always' if immich_tz_source.changed or immich_tz_config.changed else 'auto' }}"
+    wait: true
+
+- name: Manage Immich workflow after service is healthy
+  ansible.builtin.include_tasks: workflow.yml
+  when: not ansible_check_mode

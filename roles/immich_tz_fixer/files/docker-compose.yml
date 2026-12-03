@@ -1,0 +1,21 @@
+name: immich-tz-fixer
+services:
+  immich-tz-fixer:
+    build: .
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    volumes:
+      - ./config.json:/run/config.json:ro
+      - ./data:/data
+    networks: [immich_internal]
+    healthcheck:
+      test: [CMD, bun, -e, "const r=await fetch('http://localhost:8080/health');process.exit(r.ok?0:1)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+networks:
+  immich_internal:
+    name: ${IMMICH_INTERNAL_NETWORK:-immich_default}
+    external: true

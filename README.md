@@ -87,6 +87,80 @@ ansible-playbook playbook.yml --ask-pass --ask-become-pass --ask-vault-pass
 
 ## Immich
 
+### Automatic camera timezone correction (optional)
+
+`roles/immich_tz_fixer` deploys a dependency-free Bun HTTP service as its own
+Compose project, joining `immich_default`. It has no published ports or access to
+the photo filesystem/database. Ansible manages a per-user Immich workflow through
+`GET/POST /api/workflows` and `PUT /api/workflows/{id}`; no UI setup is needed.
+The workflow uses `AssetMetadataExtraction` and `immich-plugin-core#webhook`, as
+verified against Immich v3.4.1. Existing workflows are left alone; the managed
+workflow is identified by its stable name and updated only on configuration drift.
+
+Set these variables in inventory/group vars; encrypt secrets with Ansible Vault:
+
+```yaml
+immich_tz_enabled: true
+immich_tz_dry_run: true
+immich_tz_api_key: <vault-encrypted API key>
+immich_tz_workflow_api_key: <vault-encrypted provisioning key>
+immich_tz_webhook_secret: <vault-encrypted random secret, at least 32 characters>
+```
+
+The runtime key needs `asset.read` and `asset.update`. The provisioning key needs
+`workflow.read`, `workflow.create`, and `workflow.update`. Both must belong to the
+photo owner. If a single key has all those permissions, omit
+`immich_tz_workflow_api_key` to reuse the runtime key. The provisioning key is not
+placed in the container configuration. The receiver config is deployed with mode
+0600 and secret-bearing Ansible tasks use `no_log`.
+
+```bash
+RPI_HOST=100.94.123.110 RPI_USER=viyk \
+ansible-playbook playbook.yml --tags immich_tz_fixer --ask-pass --ask-become-pass --ask-vault-pass
+```
+
+Immich must already be running. `immich_tz_api_url` defaults to
+`http://<ansible_host>:2283`; override it if the Pi reaches Immich differently.
+The new workflow will also appear in Immich's `/workflows` UI. Ansible will
+overwrite manual edits to that managed workflow on the next deployment.
+
+The service handles DJI `PP-041` images with UTC or absent timezone, plus
+Canon and Nikon images with absent timezone only. Nikon make values `NIKON` and
+`NIKON CORPORATION` are supported; make matching ignores case and surrounding
+spaces. Any recorded Canon/Nikon timezone, including UTC, is preserved. It assigns `+05:30` to Immich's local capture clock, preserving seconds
+and subseconds; it never converts that clock forward by 5:30. Other cameras,
+videos, trashed assets, and existing non-UTC zones are skipped. This rule assumes
+that these cameras' clocks are set to Indian time; disable the workflow when that
+assumption no longer holds (for example, travel with a different camera clock).
+
+Start in dry-run mode, inspect `docker compose logs` in
+`/home/<user>/immich-tz-fixer`, then set `immich_tz_dry_run: false` and rerun the
+role to apply future corrections. Dry-run events are not automatically replayed;
+re-extract metadata for those assets to trigger the workflow again.
+
+Authenticated webhook events are persisted in `data/jobs.sqlite` before HTTP 202
+is returned. One worker processes them sequentially and retries failures up to
+eight times with exponential backoff. Duplicate pending events coalesce, and
+each attempt reads current metadata before deciding whether to update. The
+`history` table retains pre-change metadata and outcomes; `jobs.status='failed'`
+identifies exhausted retries. Back up this directory and monitor failed jobs.
+There is no periodic reconciliation: an event that never reaches the receiver
+needs metadata re-extraction to be delivered again. Immich workflow logs alone
+do not prove that a correction completed; consult the receiver's history.
+
+Setting `immich_tz_enabled: false` skips provisioning; it does not uninstall an
+existing service or disable its workflow. To pause corrections, disable the
+workflow in Immich (and leave this role skipped), or redeploy with dry-run true.
+No existing-photo backfill runs during deployment.
+
+Run service tests locally with `bun test roles/immich_tz_fixer/files`. The tests
+use a mock Immich API and temporary SQLite database. The image pins Bun 1.4.5;
+no npm packages or package-install step are required.
+
+API references: [workflow controller](https://github.com/immich-app/immich/blob/v3.4.1/server/src/controllers/workflow.controller.ts),
+[workflow schema](https://github.com/immich-app/immich/blob/v3.4.1/server/src/dtos/workflow.dto.ts),
+[webhook payload](https://github.com/immich-app/immich/blob/v3.4.1/packages/plugin-core/src/index.ts).
+
 Available at `http://<pi-tailscale-ip>:2283` after the playbook completes. This keeps the full Immich app off the public network path by default while allowing private tailnet access.
 
 Set `IMMICH_PUBLISHED_HOST=127.0.0.1` if you want Immich reachable only from the Pi itself, or `IMMICH_PUBLISHED_HOST=0.0.0.0` if you intentionally want it bound on every interface.

@@ -1,0 +1,10 @@
+---
+immich_tz_enabled: false
+immich_tz_dry_run: true
+immich_tz_api_key: ""
+immich_tz_workflow_api_key: "{{ immich_tz_api_key }}"
+immich_tz_webhook_secret: ""
+immich_tz_directory: "/home/{{ ansible_user }}/immich-tz-fixer"
+immich_tz_api_url: "http://{{ ansible_host }}:{{ immich_published_port | default(2283) }}"
+immich_tz_workflow_name: "Ansible: DJI timezone correction"
+immich_tz_vault_file: ""

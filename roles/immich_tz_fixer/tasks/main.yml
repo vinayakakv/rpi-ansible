@@ -1,0 +1,12 @@
+---
+- name: Load optional encrypted timezone fixer credentials
+  ansible.builtin.include_vars:
+    file: "{{ immich_tz_vault_file }}"
+  when:
+    - immich_tz_enabled | bool
+    - immich_tz_vault_file | length > 0
+  no_log: true
+
+- name: Deploy optional timezone fixer
+  ansible.builtin.include_tasks: deploy.yml
+  when: immich_tz_enabled | bool
