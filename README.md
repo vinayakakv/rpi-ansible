@@ -46,7 +46,7 @@ All variables are in `group_vars/rpi.yml`. Most are driven by environment variab
 | `COPYPARTY_USERNAME` | SSH user | No | Upload account name; letters, digits, underscores, and hyphens |
 | `IMMICH_UPLOAD_LOCATION` | `/mnt/photos/immich` | No | Path where Immich stores uploaded photos and videos |
 | `IMMICH_DB_DATA_LOCATION` | `/home/pi/immich/postgres` | No | Path where Postgres data is stored (must be local, not a network share) |
-| `IMMICH_VERSION` | `v3.3.4` | No | Immich version to deploy |
+| `IMMICH_VERSION` | `v3.4.2` | No | Immich version to deploy |
 | `IMMICH_PUBLISHED_HOST` | `tailscale` | No | Host interface for private Immich port publishing; `tailscale` auto-detects the Pi's Tailscale IPv4 |
 | `IMMICH_PUBLISHED_PORT` | `2283` | No | Host port for private Immich |
 | `IMMICH_INTERNAL_NETWORK` | `immich_default` | No | Immich Docker network used by Immich Public Proxy to reach Immich |
